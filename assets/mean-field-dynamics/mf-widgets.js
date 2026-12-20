@@ -1,8 +1,10 @@
 /* Interactive widgets for "The Mean-Field Theory of Two-Layer Neural Networks".
  *
- *   #lln-widget        the law of large numbers. Two two-layer tanh networks in
- *                      the mean-field parametrization, same data, different
- *                      seeds, trained side by side at a width N set by a slider.
+ *   #lln-widget        finite width vs the infinite-width flow. A two-layer tanh
+ *                      network in the mean-field parametrization, at a width N
+ *                      set by a slider, drawn over a much wider network trained
+ *                      on the same data, whose smoothed density stands in for
+ *                      the N = infinity limit.
  *
  *   #lazy-rich-widget  lazy vs rich training. One network at output scale
  *                      alpha with the step size compensated by 1/alpha^2
@@ -12,7 +14,8 @@
  * Each widget is two panels (the fit, the neurons as particles in the (w, v)
  * plane), one control row (slider, pause, restart, target menu) and one status
  * line. The container div may hold a `.mfw-math` block written in the post
- * (MathJax typesets it); the widget appends its UI after it.
+ * (MathJax typesets it); the widget appends its UI after it. The width widget
+ * has no status line.
  *
  * Zero dependencies. The simulation core is DOM-free so it can be smoke-tested
  * in Node: `node -e "const m = require('./mf-widgets.js'); ..."`.
@@ -74,7 +77,8 @@
 
   // i.i.d. Gaussian init: neurons are samples from the same base measure, so
   // different seeds are different empirical draws of the SAME initial law.
-  // `symmetric` pairs units with opposite output weights so f == 0 at init.
+  // `symmetric` pairs units with opposite output weights so f == 0 at init,
+  // which is also the exact N = infinity output at init.
   function createNet(N, seed, symmetric) {
     var randn = makeRandn(mulberry32(seed));
     var w = new Float64Array(N), b = new Float64Array(N), v = new Float64Array(N);
@@ -154,6 +158,40 @@
     return s / net.N;
   }
 
+  // Smoothed density of a net's neurons in the (w, v) plane, on an nx * ny grid
+  // over [-wmax, wmax] x [-vmax, vmax] (row 0 at v = +vmax), scaled to max 1.
+  // tanh is odd, so (w, b, v) and (-w, -b, -v) are the same neuron and the
+  // limiting law is symmetric under the flip: count each neuron at both places.
+  function smoothDensity(net, wmax, vmax, nx, ny, h) {
+    var g = new Float64Array(nx * ny), tmp = new Float64Array(nx * ny);
+    var dw = 2 * wmax / nx, dv = 2 * vmax / ny, i, s, c, r, k;
+    for (i = 0; i < net.N; i++) {
+      for (s = -1; s <= 1; s += 2) {
+        c = Math.floor((s * net.w[i] + wmax) / dw);
+        r = Math.floor((vmax - s * net.v[i]) / dv);
+        if (c >= 0 && c < nx && r >= 0 && r < ny) g[r * nx + c]++;
+      }
+    }
+    function kernel(d) {
+      var R = Math.ceil(3 * h / d), out = [];
+      for (var q = -R; q <= R; q++) out.push(Math.exp(-0.5 * q * q * d * d / (h * h)));
+      return out;
+    }
+    var kw = kernel(dw), kv = kernel(dv), Rw = kw.length >> 1, Rv = kv.length >> 1, max = 0;
+    for (r = 0; r < ny; r++) for (c = 0; c < nx; c++) {
+      if (!g[r * nx + c]) continue;
+      for (k = Math.max(-Rw, -c); k <= Math.min(Rw, nx - 1 - c); k++) tmp[r * nx + c + k] += g[r * nx + c] * kw[k + Rw];
+    }
+    g.fill(0);
+    for (r = 0; r < ny; r++) for (c = 0; c < nx; c++) {
+      if (!tmp[r * nx + c]) continue;
+      for (k = Math.max(-Rv, -r); k <= Math.min(Rv, ny - 1 - r); k++) g[(r + k) * nx + c] += tmp[r * nx + c] * kv[k + Rv];
+    }
+    for (i = 0; i < g.length; i++) if (g[i] > max) max = g[i];
+    if (max > 0) for (i = 0; i < g.length; i++) g[i] /= max;
+    return g;
+  }
+
   // RMS gap between two networks' outputs: the visible face of the LLN.
   function rmsGap(netA, netB, data) {
     var s = 0;
@@ -167,7 +205,7 @@
   var core = {
     TARGETS: TARGETS, targetFn: targetFn, makeData: makeData, createNet: createNet,
     netForward: netForward, trainStep: trainStep, loss: loss,
-    meanDisplacement: meanDisplacement, rmsGap: rmsGap
+    meanDisplacement: meanDisplacement, rmsGap: rmsGap, smoothDensity: smoothDensity
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = core;
@@ -281,8 +319,8 @@
 
   var FIT = { xmin: -3, xmax: 3, ymin: -2.6, ymax: 2.6, xlabel: 'x', ylabel: 'f(x)',
               xticks: [-3, -2, -1, 0, 1, 2, 3], yticks: [-2, -1, 0, 1, 2] };
-  var PAR = { xmin: -4, xmax: 4, ymin: -5, ymax: 5, xlabel: 'w', ylabel: 'v',
-              xticks: [-4, -2, 0, 2, 4], yticks: [-4, -2, 0, 2, 4] };
+  var PAR = { xmin: -4, xmax: 4, ymin: -7, ymax: 7, xlabel: 'w', ylabel: 'v',
+              xticks: [-4, -2, 0, 2, 4], yticks: [-6, -4, -2, 0, 2, 4, 6] };
 
   function drawCurve(pl, f, color, dash, lw) {
     var ctx = pl.panel.ctx;
@@ -299,7 +337,7 @@
   }
 
   function clampW(w) { return Math.max(-3.95, Math.min(3.95, w)); }
-  function clampV(v) { return Math.max(-4.95, Math.min(4.95, v)); }
+  function clampV(v) { return Math.max(-6.95, Math.min(6.95, v)); }
 
   function drawDots(pl, net, color, alpha, init) {
     var ctx = pl.panel.ctx, w = init ? net.w0 : net.w, v = init ? net.v0 : net.v;
@@ -313,6 +351,23 @@
     if (init) { ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.stroke(); }
     else { ctx.fillStyle = color; ctx.fill(); }
     ctx.globalAlpha = 1;
+  }
+
+  // Shade the plot area by a net's smoothed neuron density.
+  var DENS = { nx: 80, ny: 70, h: 0.28, canvas: null };
+  function drawDensity(pl, net, color) {
+    var nx = DENS.nx, ny = DENS.ny, rgb = hexToRgb(color), o = pl.o;
+    if (!DENS.canvas) { DENS.canvas = document.createElement('canvas'); DENS.canvas.width = nx; DENS.canvas.height = ny; }
+    var g = smoothDensity(net, o.xmax, o.ymax, nx, ny, DENS.h);
+    var c2 = DENS.canvas.getContext('2d'), img = c2.createImageData(nx, ny);
+    for (var i = 0; i < g.length; i++) {
+      img.data[4 * i] = rgb[0]; img.data[4 * i + 1] = rgb[1]; img.data[4 * i + 2] = rgb[2];
+      img.data[4 * i + 3] = Math.round(255 * 0.8 * Math.pow(g[i], 0.8));
+    }
+    c2.putImageData(img, 0, 0);
+    var ctx = pl.panel.ctx, x0 = pl.X(o.xmin), y0 = pl.Y(o.ymax);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(DENS.canvas, x0, y0, pl.X(o.xmax) - x0, pl.Y(o.ymin) - y0);
   }
 
   function makeSelect(parent, labelText, options, value, onChange) {
@@ -392,71 +447,65 @@
 
   function swatch(text, color) { return '<span style="color:' + color + ';font-weight:600">' + text + '</span>'; }
 
-  /* ====================== widget 1: law of large numbers ====================== */
+  /* ============ widget 1: finite width vs the infinite-width flow ============ */
 
   function initLLN() {
     var root = prepareRoot('lln-widget');
     if (!root) return;
 
-    var N_DATA = 64, ETA0 = 0.1, SPF = 6, MAX_STEPS = 3000;
-    var WIDTHS = [8, 16, 32, 64, 128, 256, 512];
-    var st = { target: TARGETS[0], k: 0, seedA: 42, seedB: 1337, running: true };
+    // The reference net is within ~0.01 (RMS output) of an 8192-wide run
+    // throughout training, and 4x wider than the widest slider setting.
+    var N_DATA = 64, ETA0 = 0.1, SPF = 6, MAX_STEPS = 3000, N_REF = 1024, REF_SEED = 11;
+    var WIDTHS = [8, 16, 32, 64, 128, 256];
+    var st = { target: TARGETS[0], k: 0, seed: 42, running: true };
 
     var row = el('div', 'mfw-row');
     root.appendChild(row);
-    var pFit = makePanel(row, 'two fits: ' + swatch('seed A', COL.blue) + ', ' + swatch('seed B', COL.orange) + '; target dashed');
-    var pPar = makePanel(row, 'the neurons as particles (w<sub>i</sub>, v<sub>i</sub>)');
+    var pFit = makePanel(row, 'output: ' + swatch('width N', COL.blue) + ', ' + swatch('infinite width', COL.orange) + '; target dashed');
+    var pPar = makePanel(row, 'neurons (w<sub>i</sub>, v<sub>i</sub>): ' + swatch('width N', COL.blue) + ', ' + swatch('infinite width', COL.orange));
     var plFit = makePlot(pFit, FIT), plPar = makePlot(pPar, PAR);
 
     var ctrl = el('div', 'mfw-ctrl');
     root.appendChild(ctrl);
     var sl = makeSlider(ctrl, 'width N = <b>8</b>', 0, WIDTHS.length - 1, 0,
-      [[0, '&larr; few particles: luck matters', 'left'], [6, 'many particles: deterministic &rarr;', 'right']]);
+      [[0, '8', 'left'], [WIDTHS.length - 1, '256', 'right']]);
     var nLabel = sl.label.querySelector('b');
     var playBtn = makeButton(ctrl, 'Pause', function () {
       st.running = !st.running; playBtn.textContent = st.running ? 'Pause' : 'Play';
     });
     makeButton(ctrl, 'Restart', function () {
-      st.seedA = (Math.random() * 1e9) >>> 0; st.seedB = (Math.random() * 1e9) >>> 0;
-      rebuild(); redraw();
+      st.seed = (Math.random() * 1e9) >>> 0; rebuild(); redraw();
     });
     makeSelect(ctrl, 'target', SELECT_TARGETS, st.target.key, function (v) {
       st.target = findTarget(v); data = makeData(st.target, N_DATA); rebuild(); redraw();
     });
 
-    var status = el('div', 'mfw-status');
-    root.appendChild(status);
-
     var data = makeData(st.target, N_DATA);
-    var netA, netB;
+    var net, ref;
 
     function width() { return WIDTHS[st.k]; }
     function rebuild() {
-      netA = createNet(width(), st.seedA, false);
-      netB = createNet(width(), st.seedB, false);
+      net = createNet(width(), st.seed, false);
+      ref = createNet(N_REF, REF_SEED, true);
     }
 
     function redraw() {
       plFit.begin();
       drawCurve(plFit, data.f, COL.target, [5, 4], 1.4);
-      drawCurve(plFit, function (x) { return netForward(netA, 1, x); }, COL.blue, [], 2);
-      drawCurve(plFit, function (x) { return netForward(netB, 1, x); }, COL.orange, [], 2);
+      drawCurve(plFit, function (x) { return netForward(ref, 1, x); }, COL.orange, [], 2);
+      drawCurve(plFit, function (x) { return netForward(net, 1, x); }, COL.blue, [], 2);
       plFit.end();
       plPar.begin();
-      drawDots(plPar, netA, COL.blue, 0.6, false);
-      drawDots(plPar, netB, COL.orange, 0.6, false);
+      drawDensity(plPar, ref, COL.orange);
+      drawDots(plPar, net, COL.blue, 0.75, false);
       plPar.end();
-      status.textContent = 'step ' + netA.steps + (netA.steps >= MAX_STEPS ? ' (done)' : '') +
-        '   ·   loss A ' + loss(netA, 1, data).toExponential(1) +
-        ', B ' + loss(netB, 1, data).toExponential(1) +
-        '   ·   gap between seeds ' + rmsGap(netA, netB, data).toFixed(3);
     }
 
     function frame() {
-      if (st.running && st.visible && netA.steps < MAX_STEPS) {
+      if (st.running && st.visible && net.steps < MAX_STEPS) {
         for (var s = 0; s < SPF; s++) {
-          trainStep(netA, 1, ETA0, data);
-          trainStep(netB, 1, ETA0, data);
+          trainStep(net, 1, ETA0, data);
+          trainStep(ref, 1, ETA0, data);
         }
         redraw();
       }

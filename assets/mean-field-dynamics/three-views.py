@@ -2,7 +2,7 @@
 Three descriptions of the same two-layer network, for the intro of
 "Mean-Field Dynamics Explained".
 
-    left   -> the network:            f(x) = sum_i v_i sigma(w_i . x)
+    left   -> the network:            f(x) = (1/N) sum_i v_i sigma(w_i . x)
     middle -> one long vector:        theta in R^{N(d+1)}, sliced along neurons
     right  -> a measure over neurons: mu_N = (1/N) sum_i delta_{theta_i}
 
@@ -325,7 +325,7 @@ fig.text(G2, arr_y - 0.070, "neurons are\nexchangeable", ha="center",
          va="center", fontsize=9.5, color=MUTED, style="italic")
 
 # --- per-panel formula band + italic sub-labels (aligned across panels) ---
-fig.text(PC1, 0.115, r"$f(x)=\sum_{i=1}^{N} v_i\,\sigma(w_i\cdot x)$",
+fig.text(PC1, 0.115, r"$f(x)=\dfrac{1}{N}\;\sum_{i=1}^{N} v_i\,\sigma(w_i\cdot x)$",
          ha="center", va="center", fontsize=14, color=TEXT)
 fig.text(PC1, 0.045, "the network", ha="center", va="center", fontsize=13,
          color=MUTED, style="italic")

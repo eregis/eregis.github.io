@@ -3,7 +3,7 @@ Standalone diagram of the two-layer network, for the top of "The Mean-Field
 Theory of Two-Layer Neural Networks" -- placed right after the defining
 equation
 
-    f(x; theta) = sum_{i=1}^{N} v_i sigma(w_i . x)
+    f(x; theta) = (1/N) sum_{i=1}^{N} v_i sigma(w_i . x)
 
 and the numbered list of what each neuron does: (1) project x onto a
 direction w_i, (2) apply a scalar nonlinearity sigma, (3) contribute to the
@@ -139,7 +139,7 @@ ax.text(x_out, y_cap, r"output $f(x)$", ha="center", va="top",
 ax.set_xlim(-1.0, 5.35)
 ax.set_ylim(-2.05, 1.65)
 
-fig.text(0.5, 0.05, r"$f(x)=\sum_{i=1}^{N} v_i\,\sigma(w_i\cdot x)$",
+fig.text(0.5, 0.05, r"$f(x)=\dfrac{1}{N}\;\sum_{i=1}^{N} v_i\,\sigma(w_i\cdot x)$",
          ha="center", va="center", fontsize=14.5, color=TEXT)
 
 plt.savefig("assets/mean-field-dynamics/network.png", dpi=150,
